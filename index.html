@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Barbearia Online</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#0f172a; color:#e5e7eb; margin:0; padding:20px; }
+  h1 { text-align:center; color:#facc15; }
+  nav { text-align:center; margin-bottom:20px; }
+  nav a { color:#facc15; text-decoration:none; margin:0 10px; }
+  input, select, button { width:100%; padding:8px; margin-top:5px; border-radius:5px; border:none; }
+  form { max-width:400px; margin:0 auto; padding:20px; background:#1e293b; border-radius:10px; }
+  table { width:100%; border-collapse:collapse; margin-top:20px; }
+  th, td { border:1px solid #334155; padding:10px; text-align:center; }
+  th { background:#1e293b; }
+  button { cursor:pointer; background:#facc15; color:#0f172a; }
+</style>
+
+<!-- Firebase SDK compatível -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+</head>
+<body>
+
+<h1>Barbearia Online</h1>
+
+<!-- LOGIN / CADASTRO -->
+<div id="loginDiv">
+  <h2>Cadastro</h2>
+  <input type="text" id="nome" placeholder="Nome">
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="senha" placeholder="Senha">
+  <select id="tipoUsuario">
+    <option value="cliente">Cliente</option>
+    <option value="barbeiro">Barbeiro</option>
+  </select>
+  <button onclick="cadastrar()">Cadastrar</button>
+
+  <h2>Login</h2>
+  <input type="email" id="loginEmail" placeholder="Email">
+  <input type="password" id="loginSenha" placeholder="Senha">
+  <button onclick="logar()">Login</button>
+</div>
+
+<!-- CLIENTE -->
+<div id="clienteDiv" style="display:none;">
+  <nav>
+    <a href="#" onclick="mostrarCliente()">Agendar</a> | 
+    <a href="#" onclick="logout()">Sair</a>
+  </nav>
+
+  <h2>Agendamento</h2>
+  <form id="agendamentoForm">
+    <label>Serviço:
+      <select id="servico" required>
+        <option value="" disabled selected>Selecione</option>
+        <option value="Corte Masculino">Corte Masculino - R$35</option>
+        <option value="Barba">Barba - R$30</option>
+        <option value="Corte + Barba">Corte + Barba - R$60</option>
+      </select>
+    </label>
+
+    <label>Barbeiro:
+      <select id="barbeiro" required></select>
+    </label>
+
+    <label>Horário:
+      <select id="horario" required></select>
+    </label>
+
+    <button type="submit">Agendar e Pagar</button>
+  </form>
+</div>
+
+<!-- BARBEIRO -->
+<div id="barbeiroDiv" style="display:none;">
+  <nav>
+    <a href="#" onclick="mostrarBarbeiro()">Meus Agendamentos</a> |
+    <a href="#" onclick="logout()">Sair</a>
+  </nav>
+
+  <h2>Agendamentos</h2>
+  <table id="tabelaAgendamentos">
+    <thead>
+      <tr>
+        <th>Cliente</th>
+        <th>Serviço</th>
+        <th>Horário</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+  // CONFIGURAÇÃO FIREBASE (versão compatível)
+  const firebaseConfig = {
+    apiKey: "AIzaSyD5vYS6TeB2xYDD6uNrl25tBZmSDQ7np58",
+    authDomain: "barbearia-a506f.firebaseapp.com",
+    databaseURL: "https://barbearia-a506f-default-rtdb.firebaseio.com",
+    projectId: "barbearia-a506f",
+    storageBucket: "barbearia-a506f.appspot.com",
+    messagingSenderId: "480029922802",
+    appId: "1:480029922802:web:b53399be96435fd406476b"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.database();
+
+  // ===== LOGIN / CADASTRO =====
+  function cadastrar(){
+    const nome = document.getElementById('nome').value;
+    const email = document.getElementById('email').value;
+    const senha = document.getElementById('senha').value;
+    const tipo = document.getElementById('tipoUsuario').value;
+
+    auth.createUserWithEmailAndPassword(email, senha)
+      .then(cred => {
+        db.ref('usuarios/'+cred.user.uid).set({ nome, tipo });
+        alert('Cadastro feito! Faça login.');
+      })
+      .catch(e => alert(e.message));
+  }
+
+  function logar(){
+    const email = document.getElementById('loginEmail').value;
+    const senha = document.getElementById('loginSenha').value;
+
+    auth.signInWithEmailAndPassword(email, senha)
+      .then(cred=>{
+        db.ref('usuarios/'+cred.user.uid).once('value').then(snap=>{
+          const tipo = snap.val().tipo;
+          if(tipo==='cliente') mostrarCliente();
+          else mostrarBarbeiro();
+        });
+      })
+      .catch(e=>alert(e.message));
+  }
+
+  function logout(){
+    auth.signOut().then(()=>{
+      document.getElementById('loginDiv').style.display='block';
+      document.getElementById('clienteDiv').style.display='none';
+      document.getElementById('barbeiroDiv').style.display='none';
+    });
+  }
+
+  // ===== CLIENTE =====
+  const clienteDiv = document.getElementById('clienteDiv');
+  const barbeiroDiv = document.getElementById('barbeiroDiv');
+
+  function mostrarCliente(){
+    document.getElementById('loginDiv').style.display='none';
+    clienteDiv.style.display='block';
+    barbeiroDiv.style.display='none';
+
+    const horarioSelect = document.getElementById('horario');
+    const barbeiroSelect = document.getElementById('barbeiro');
+
+    // Carregar barbeiros
+    db.ref('usuarios').orderByChild('tipo').equalTo('barbeiro').on('value', snap=>{
+      barbeiroSelect.innerHTML='<option value="" disabled selected>Selecione</option>';
+      snap.forEach(child=>{
+        barbeiroSelect.innerHTML += `<option value="${child.key}">${child.val().nome}</option>`;
+      });
+    });
+
+    // Atualizar horários disponíveis quando o barbeiro mudar
+    barbeiroSelect.onchange = () => {
+      const selectedBarbeiro = barbeiroSelect.value;
+      // Todos os horários possíveis
+      let horarios = [];
+      for(let i=8;i<=21;i++) horarios.push(i+":00");
+
+      // Buscar agendamentos desse barbeiro
+      db.ref('agendamentos').orderByChild('barbeiro').equalTo(selectedBarbeiro).once('value', snap=>{
+        snap.forEach(a=>{
+          const ag = a.val();
+          // Remover horários já ocupados
+          horarios = horarios.filter(h => h !== ag.horario);
+        });
+
+        // Preencher select com horários livres
+        horarioSelect.innerHTML = '';
+        horarioSelect.innerHTML = '<option value="" disabled selected>Selecione</option>';
+        horarios.forEach(h => horarioSelect.innerHTML += `<option value="${h}">${h}</option>`);
+      });
+    };
+
+    // Form submit
+    document.getElementById('agendamentoForm').onsubmit=e=>{
+      e.preventDefault();
+      const user = auth.currentUser;
+      const servico = document.getElementById('servico').value;
+      const barbeiro = document.getElementById('barbeiro').value;
+      const horario = document.getElementById('horario').value;
+
+      if(!horario){
+        alert("Escolha um horário disponível!");
+        return;
+      }
+
+      db.ref('agendamentos').push({ cliente:user.uid, servico, barbeiro, horario, status:'Pago (simulado)' });
+      alert('Agendamento feito e pago (simulado)!');
+      document.getElementById('agendamentoForm').reset();
+    };
+  }
+
+  // ===== BARBEIRO =====
+  function mostrarBarbeiro(){
+    document.getElementById('loginDiv').style.display='none';
+    clienteDiv.style.display='none';
+    barbeiroDiv.style.display='block';
+
+    const tbody = document.querySelector('#tabelaAgendamentos tbody');
+    auth.onAuthStateChanged(user=>{
+      if(!user) return logout();
+      const uid = user.uid;
+      db.ref('agendamentos').on('value', snaps=>{
+        tbody.innerHTML='';
+        snaps.forEach(a=>{
+          const ag = a.val();
+          if(ag.barbeiro===uid){
+            // Buscar nome do cliente
+            db.ref('usuarios/'+ag.cliente).once('value').then(clienteSnap=>{
+              const clienteNome = clienteSnap.val().nome;
+              const tr = document.createElement('tr');
+              tr.innerHTML=`<td>${clienteNome}</td><td>${ag.servico}</td><td>${ag.horario}</td><td>${ag.status}</td>`;
+              tbody.appendChild(tr);
+            });
+          }
+        });
+      });
+    });
+  }
+</script>
+</body>
+</html>
